@@ -17,6 +17,31 @@ import { UserSettings } from "./models/settings";
 let contentTab: chrome.tabs.Tab | undefined;
 
 chrome.runtime.onMessage.addListener(async (message, sender) => {
+  if (
+    sender.id !== chrome.runtime.id ||
+    !message ||
+    typeof message !== "object" ||
+    typeof message.action !== "string"
+  ) {
+    return;
+  }
+
+  const extensionBaseUrl = chrome.runtime.getURL("");
+  const isExtensionPage =
+    typeof sender.url === "string" && sender.url.startsWith(extensionBaseUrl);
+  const privilegedActions = [
+    "cachePassphrase",
+    "lock",
+    "dropbox",
+    "drive",
+    "onedrive",
+    "resetAutolock",
+    "updateContextMenu",
+  ];
+  if (privilegedActions.includes(message.action) && !isExtensionPage) {
+    return;
+  }
+
   await UserSettings.updateItems();
 
   if (message.action === "getCapture") {
