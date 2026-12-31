@@ -8,6 +8,52 @@ import { isChromium } from "../browser";
 import { StorageLocation, UserSettings } from "../models/settings";
 import { DataType } from "../models/otp";
 
+function requestArgonSandbox(message: {
+  action: "hash" | "verify";
+  value: string;
+  salt?: string;
+  hash?: string;
+}): Promise<string | boolean> {
+  return new Promise((resolve, reject) => {
+    const iframe = document.getElementById("argon-sandbox") as HTMLIFrameElement | null;
+    const target = iframe?.contentWindow;
+    if (!target) {
+      reject(new Error("Argon sandbox is unavailable."));
+      return;
+    }
+
+    const timeout = window.setTimeout(() => {
+      window.removeEventListener("message", onMessage);
+      reject(new Error("Argon sandbox request timed out."));
+    }, 15000);
+
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== target || !event.data || typeof event.data !== "object") {
+        return;
+      }
+      if (!Object.prototype.hasOwnProperty.call(event.data, "response")) {
+        return;
+      }
+
+      window.clearTimeout(timeout);
+      window.removeEventListener("message", onMessage);
+      const response = event.data.response;
+      if (message.action === "hash" && typeof response === "string") {
+        resolve(response);
+      } else if (message.action === "verify" && typeof response === "boolean") {
+        resolve(response);
+      } else {
+        reject(new Error("Invalid Argon sandbox response."));
+      }
+    };
+
+    window.addEventListener("message", onMessage);
+    // Sandboxed iframe has an opaque origin; wildcard is required for this
+    // narrowly scoped request. Responses are authenticated by source Window.
+    target.postMessage(message, "*");
+  });
+}
+
 const LegacyEncryption = "LegacyEncryption";
 export class Accounts implements Module {
   async getModule() {
@@ -235,23 +281,11 @@ export class Accounts implements Module {
             // --- handle v2 encryption
             // decrypt using key
             const key = CryptoJS.AES.decrypt(encKeys.enc, password).toString();
-            const isCorrectPassword = await new Promise(
-              (resolve: (value: string) => void) => {
-                const iframe = document.getElementById("argon-sandbox");
-                const message = {
-                  action: "verify",
-                  value: key,
-                  hash: encKeys.hash,
-                };
-                if (iframe) {
-                  window.addEventListener("message", (response) => {
-                    resolve(response.data.response);
-                  });
-                  // @ts-expect-error - bad typings
-                  iframe.contentWindow.postMessage(message, "*");
-                }
-              }
-            );
+            const isCorrectPassword = await requestArgonSandbox({
+              action: "verify",
+              value: key,
+              hash: encKeys.hash,
+            });
 
             if (!isCorrectPassword) {
               state.commit("wrongPassword");
@@ -289,23 +323,11 @@ export class Accounts implements Module {
             // --- handle v3 encryption
             // TODO: let user reconcile multiple keys from sync conflicts
             for (const key of encKeys) {
-              const rawHash = await new Promise(
-                (resolve: (value: string) => void) => {
-                  const iframe = document.getElementById("argon-sandbox");
-                  const message = {
-                    action: "hash",
-                    value: password,
-                    salt: key.salt,
-                  };
-                  if (iframe) {
-                    window.addEventListener("message", (response) => {
-                      resolve(response.data.response);
-                    });
-                    // @ts-expect-error bad typings
-                    iframe.contentWindow.postMessage(message, "*");
-                  }
-                }
-              );
+              const rawHash = await requestArgonSandbox({
+                action: "hash",
+                value: password,
+                salt: key.salt,
+              }) as string;
 
               // https://passlib.readthedocs.io/en/stable/lib/passlib.hash.argon2.html#format-algorithm
               const possibleHash = rawHash.split("$")[5];
@@ -315,23 +337,11 @@ export class Accounts implements Module {
 
               // verify user password by comparing their password hash with the
               // hash of their password's hash
-              const isCorrectPassword = await new Promise(
-                (resolve: (value: string) => void) => {
-                  const iframe = document.getElementById("argon-sandbox");
-                  const message = {
-                    action: "verify",
-                    value: possibleHash,
-                    hash: key.hash,
-                  };
-                  if (iframe) {
-                    window.addEventListener("message", (response) => {
-                      resolve(response.data.response);
-                    });
-                    // @ts-expect-error bad typings
-                    iframe.contentWindow.postMessage(message, "*");
-                  }
-                }
-              );
+              const isCorrectPassword = await requestArgonSandbox({
+                action: "verify",
+                value: possibleHash,
+                hash: key.hash,
+              }) as boolean;
 
               // TODO: there is a serious bug here. If two keys have the same password,
               // then only one of them will be used for decryption.
