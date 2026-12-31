@@ -1,30 +1,39 @@
 import argon2 from "argon2-browser";
 
 window.addEventListener("message", (event) => {
-  const message = event.data;
-  const source = event.source as Window;
-
-  if (!source) {
+  // The sandbox only accepts requests from its embedding extension page.
+  if (event.source !== window.parent || !event.data || typeof event.data !== "object") {
     return;
   }
 
-  switch (message.action) {
-    case "hash":
-      Argon.hash(message.value, message.salt).then((hash) => {
-        source.postMessage({ response: hash }, event.origin);
-      });
-      break;
+  const message = event.data as {
+    action?: string;
+    value?: string;
+    salt?: string | Uint8Array;
+    hash?: string;
+  };
 
-    case "verify":
-      Argon.compareHash(message.hash, message.value).then((result) => {
-        source.postMessage({ response: result }, event.origin);
-      });
-      break;
-
-    default:
-      break;
+  if (typeof message.value !== "string") {
+    return;
   }
-  return;
+
+  if (message.action === "hash") {
+    if (
+      !(typeof message.salt === "string" || message.salt instanceof Uint8Array) ||
+      (typeof message.salt === "string" && message.salt.length < 8)
+    ) {
+      return;
+    }
+    Argon.hash(message.value, message.salt).then((hash) => {
+      (event.source as Window).postMessage({ response: hash }, event.origin);
+    }).catch(() => {
+      (event.source as Window).postMessage({ response: null }, event.origin);
+    });
+  } else if (message.action === "verify" && typeof message.hash === "string") {
+    Argon.compareHash(message.hash, message.value).then((result) => {
+      (event.source as Window).postMessage({ response: result }, event.origin);
+    });
+  }
 });
 
 class Argon {
@@ -50,10 +59,7 @@ class Argon {
           encoded: hash,
         })
         .then(() => resolve(true))
-        .catch((e: { message: string; code: number }) => {
-          console.error("Error decoding hash", e);
-          resolve(false);
-        });
+        .catch(() => resolve(false));
     });
   }
 }
