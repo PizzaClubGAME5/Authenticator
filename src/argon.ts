@@ -2,7 +2,12 @@ import argon2 from "argon2-browser";
 
 window.addEventListener("message", (event) => {
   // The sandbox only accepts requests from its embedding extension page.
-  if (event.source !== window.parent || !event.data || typeof event.data !== "object") {
+  if (
+    event.source !== window.parent ||
+    event.data === null ||
+    typeof event.data !== "object" ||
+    Array.isArray(event.data)
+  ) {
     return;
   }
 
@@ -13,14 +18,20 @@ window.addEventListener("message", (event) => {
     hash?: string;
   };
 
-  if (typeof message.value !== "string") {
+  if (
+    (message.action !== "hash" && message.action !== "verify") ||
+    typeof message.value !== "string" ||
+    message.value.length > 4096
+  ) {
     return;
   }
 
   if (message.action === "hash") {
     if (
       !(typeof message.salt === "string" || message.salt instanceof Uint8Array) ||
-      (typeof message.salt === "string" && message.salt.length < 8)
+      (typeof message.salt === "string" &&
+        (message.salt.length < 8 || message.salt.length > 128)) ||
+      (message.salt instanceof Uint8Array && message.salt.length > 128)
     ) {
       return;
     }
@@ -29,10 +40,18 @@ window.addEventListener("message", (event) => {
     }).catch(() => {
       (event.source as Window).postMessage({ response: null }, event.origin);
     });
-  } else if (message.action === "verify" && typeof message.hash === "string") {
-    Argon.compareHash(message.hash, message.value).then((result) => {
-      (event.source as Window).postMessage({ response: result }, event.origin);
-    });
+  } else if (
+    message.action === "verify" &&
+    typeof message.hash === "string" &&
+    message.hash.length <= 1024
+  ) {
+    Argon.compareHash(message.hash, message.value)
+      .then((result) => {
+        (event.source as Window).postMessage({ response: result }, event.origin);
+      })
+      .catch(() => {
+        (event.source as Window).postMessage({ response: false }, event.origin);
+      });
   }
 });
 

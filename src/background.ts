@@ -17,6 +17,31 @@ import { UserSettings } from "./models/settings";
 let contentTab: chrome.tabs.Tab | undefined;
 
 chrome.runtime.onMessage.addListener(async (message, sender) => {
+  if (
+    sender.id !== chrome.runtime.id ||
+    !message ||
+    typeof message !== "object" ||
+    typeof message.action !== "string"
+  ) {
+    return;
+  }
+
+  const extensionBaseUrl = chrome.runtime.getURL("");
+  const isExtensionPage =
+    typeof sender.url === "string" && sender.url.startsWith(extensionBaseUrl);
+  const privilegedActions = [
+    "cachePassphrase",
+    "lock",
+    "dropbox",
+    "drive",
+    "onedrive",
+    "resetAutolock",
+    "updateContextMenu",
+  ];
+  if (privilegedActions.includes(message.action) && !isExtensionPage) {
+    return;
+  }
+
   await UserSettings.updateItems();
 
   if (message.action === "getCapture") {
@@ -240,7 +265,16 @@ async function getTotp(text: string, silent = false) {
   }
 }
 
-function getBackupToken(service: string) {
+function base64UrlEncode(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+async function getBackupToken(service: string) {
+  let dropboxCodeVerifier = "";
+  let dropboxState = "";
+  const oauthState = base64UrlEncode(crypto.getRandomValues(new Uint8Array(24)));
   if (isChrome && service === "drive") {
     chrome.identity.getAuthToken(
       {
@@ -261,12 +295,20 @@ function getBackupToken(service: string) {
     let authUrl = "";
     let redirUrl = "";
     if (service === "dropbox") {
-      redirUrl = encodeURIComponent(chrome.identity.getRedirectURL());
-      authUrl =
-        "https://www.dropbox.com/oauth2/authorize?response_type=token&client_id=" +
-        getCredentials().dropbox.client_id +
-        "&redirect_uri=" +
-        redirUrl;
+      const redirectUri = chrome.identity.getRedirectURL();
+      dropboxCodeVerifier = base64UrlEncode(crypto.getRandomValues(new Uint8Array(32)));
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(dropboxCodeVerifier));
+      const challenge = base64UrlEncode(new Uint8Array(digest));
+      dropboxState = base64UrlEncode(crypto.getRandomValues(new Uint8Array(24)));
+      authUrl = "https://www.dropbox.com/oauth2/authorize?" + new URLSearchParams({
+        response_type: "code",
+        client_id: getCredentials().dropbox.client_id,
+        redirect_uri: redirectUri,
+        code_challenge: challenge,
+        code_challenge_method: "S256",
+        state: dropboxState,
+        token_access_type: "offline",
+      }).toString();
     } else if (service === "drive") {
       if (navigator.userAgent.indexOf("Edg") !== -1) {
         redirUrl = encodeURIComponent("https://authenticator.cc/oauth-edge");
@@ -280,14 +322,16 @@ function getBackupToken(service: string) {
         "https://accounts.google.com/o/oauth2/v2/auth?response_type=code&access_type=offline&client_id=" +
         getCredentials().drive.client_id +
         "&scope=https%3A//www.googleapis.com/auth/drive.file&prompt=consent&redirect_uri=" +
-        redirUrl;
+        redirUrl +
+        "&state=" +
+        encodeURIComponent(oauthState);
     } else if (service === "onedrive") {
       redirUrl = encodeURIComponent(chrome.identity.getRedirectURL());
       authUrl = `https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=${
         getCredentials().onedrive.client_id
       }&response_type=code&redirect_uri=${redirUrl}&scope=https%3A%2F%2Fgraph.microsoft.com%2FFiles.ReadWrite${
         UserSettings.items.oneDriveBusiness !== true ? ".AppFolder" : ""
-      }%20https%3A%2F%2Fgraph.microsoft.com%2FUser.Read%20offline_access&response_mode=query&prompt=consent`;
+      }%20https%3A%2F%2Fgraph.microsoft.com%2FUser.Read%20offline_access&response_mode=query&prompt=consent&state=${encodeURIComponent(oauthState)}`;
     }
     chrome.identity.launchWebAuthFlow(
       { url: authUrl, interactive: true },
@@ -295,6 +339,62 @@ function getBackupToken(service: string) {
         if (!url) {
           return;
         }
+        if (service === "dropbox") {
+          try {
+            const callbackUrl = new URL(url);
+            const code = callbackUrl.searchParams.get("code");
+            if (!code || callbackUrl.searchParams.get("state") !== dropboxState || !dropboxCodeVerifier) {
+              console.error("Dropbox OAuth state validation failed.");
+              return;
+            }
+            const tokenResponse = await fetch("https://api.dropboxapi.com/oauth2/token", {
+              method: "POST",
+              headers: {
+                Accept: "application/json",
+                "Content-Type": "application/x-www-form-urlencoded",
+              },
+              body: new URLSearchParams({
+                code,
+                grant_type: "authorization_code",
+                client_id: getCredentials().dropbox.client_id,
+                redirect_uri: chrome.identity.getRedirectURL(),
+                code_verifier: dropboxCodeVerifier,
+              }).toString(),
+            });
+            const tokenResult = await tokenResponse.json();
+            if (!tokenResponse.ok || !tokenResult.access_token) {
+              console.error("Dropbox token exchange failed.");
+              return;
+            }
+            UserSettings.items.dropboxToken = tokenResult.access_token;
+            if (tokenResult.refresh_token) {
+              UserSettings.items.dropboxRefreshToken = tokenResult.refresh_token;
+            }
+            UserSettings.items.dropboxRevoked = false;
+            await UserSettings.commitItems();
+            await uploadBackup("dropbox");
+          } catch (error) {
+            console.error("Dropbox OAuth flow failed.", error);
+          } finally {
+            dropboxCodeVerifier = "";
+            dropboxState = "";
+          }
+          return;
+        }
+
+        if (service === "drive" || service === "onedrive") {
+          try {
+            const callbackUrl = new URL(url);
+            if (callbackUrl.searchParams.get("state") !== oauthState) {
+              console.error("OAuth state validation failed.");
+              return;
+            }
+          } catch (error) {
+            console.error("Invalid OAuth callback URL.", error);
+            return;
+          }
+        }
+
         let hashMatches = url.split("#");
         if (service === "drive") {
           hashMatches = url.slice(0, -1).split("?");
@@ -319,12 +419,8 @@ function getBackupToken(service: string) {
             const key = kvMatches[1];
             const value = kvMatches[2];
             if (key === "access_token") {
-              if (service === "dropbox") {
-                UserSettings.items.dropboxToken = value;
-                UserSettings.commitItems();
-                uploadBackup("dropbox");
-                return;
-              }
+              // Dropbox implicit-token callbacks are no longer accepted.
+              continue;
             } else if (key === "code") {
               if (service === "drive") {
                 let success = false;
@@ -366,7 +462,9 @@ function getBackupToken(service: string) {
                   throw error;
                 }
 
-                uploadBackup("drive");
+                if (success) {
+                  await uploadBackup("drive");
+                }
                 return success;
               } else if (service === "onedrive") {
                 // Need to trade code we got from launchWebAuthFlow for a
@@ -415,7 +513,9 @@ function getBackupToken(service: string) {
                   throw error;
                 }
 
-                uploadBackup("onedrive");
+                if (success) {
+                  await uploadBackup("onedrive");
+                }
                 return success;
               }
             }

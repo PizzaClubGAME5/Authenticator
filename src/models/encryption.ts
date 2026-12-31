@@ -1,5 +1,22 @@
 import * as CryptoJS from "crypto-js";
 
+function isRawOTPStorage(value: unknown): value is RawOTPStorage {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+
+  const record = value as Record<string, unknown>;
+  return (
+    record.dataType === "OTPStorage" &&
+    typeof record.secret === "string" &&
+    typeof record.hash === "string" &&
+    typeof record.encrypted === "boolean" &&
+    typeof record.index === "number" &&
+    Number.isFinite(record.index) &&
+    typeof record.type === "string"
+  );
+}
+
 export class Encryption implements EncryptionInterface {
   private password: string;
   private keyId: string;
@@ -63,7 +80,12 @@ export class Encryption implements EncryptionInterface {
         return null;
       }
 
-      return JSON.parse(decryptedData);
+      const parsed: unknown = JSON.parse(decryptedData);
+      if (!isRawOTPStorage(parsed)) {
+        return null;
+      }
+
+      return parsed;
     } catch (error) {
       return null;
     }
