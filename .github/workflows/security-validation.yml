@@ -29,8 +29,12 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
+      - name: Install virtual display for headless browser tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y xvfb
       - name: Run test suite
-        run: npm test
+        run: xvfb-run --auto-servernum npm test
 
   browser-builds:
     name: Build ${{ matrix.browser }}
