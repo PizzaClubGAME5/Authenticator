@@ -12,6 +12,7 @@ interface UserSettingsData {
   driveToken?: string;
   dropboxEncrypted?: boolean;
   dropboxRevoked?: boolean;
+  dropboxRefreshToken?: string;
   dropboxToken?: string;
   lastRemindingBackupTime?: number;
   offset?: number;
@@ -42,6 +43,7 @@ const LocalUserSettingsDataKeys = [
   "driveToken",
   "dropboxEncrypted",
   "dropboxRevoked",
+  "dropboxRefreshToken",
   "dropboxToken",
   "lastRemindingBackupTime",
   "offset",
