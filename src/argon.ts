@@ -2,7 +2,12 @@ import argon2 from "argon2-browser";
 
 window.addEventListener("message", (event) => {
   // The sandbox only accepts requests from its embedding extension page.
-  if (event.source !== window.parent || !event.data || typeof event.data !== "object") {
+  if (
+    event.source !== window.parent ||
+    event.data === null ||
+    typeof event.data !== "object" ||
+    Array.isArray(event.data)
+  ) {
     return;
   }
 
@@ -13,7 +18,11 @@ window.addEventListener("message", (event) => {
     hash?: string;
   };
 
-  if (typeof message.value !== "string") {
+  if (
+    (message.action !== "hash" && message.action !== "verify") ||
+    typeof message.value !== "string" ||
+    message.value.length > 4096
+  ) {
     return;
   }
 
