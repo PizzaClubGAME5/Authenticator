@@ -700,26 +700,20 @@ export class Accounts implements Module {
   }
 }
 
-async function genHash(value: string) {
-  const randomValues = window.crypto.getRandomValues(new Uint16Array(8));
+async function genHash(value: string): Promise<string> {
+  const randomValues = window.crypto.getRandomValues(new Uint8Array(16));
   let salt = "";
   for (const byte of randomValues) {
-    salt += byte.toString(16);
+    salt += String.fromCharCode(byte);
   }
 
-  return new Promise((resolve: (value: string) => void) => {
-    const iframe = document.getElementById("argon-sandbox");
-    const message = {
-      action: "hash",
-      value: value,
-      salt,
-    };
-    if (iframe) {
-      window.addEventListener("message", (response) => {
-        resolve(response.data.response);
-      });
-      // @ts-expect-error bad typings
-      iframe.contentWindow.postMessage(message, "*");
-    }
+  const result = await requestArgonSandbox({
+    action: "hash",
+    value,
+    salt,
   });
+  if (typeof result !== "string") {
+    throw new Error("Argon2 returned an invalid hash.");
+  }
+  return result;
 }
