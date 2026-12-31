@@ -81,7 +81,7 @@ export class Encryption implements EncryptionInterface {
         return null;
       }
 
-      return record as ReturnType<JSON.parse>;
+      return record as any;
     } catch (error) {
       return null;
     }
