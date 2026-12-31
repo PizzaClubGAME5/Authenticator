@@ -329,22 +329,22 @@ function getBackupToken(service: string) {
               if (service === "drive") {
                 let success = false;
 
+                const tokenBody = new URLSearchParams({
+                  client_id: getCredentials().drive.client_id,
+                  client_secret: getCredentials().drive.client_secret,
+                  code: value,
+                  redirect_uri: decodeURIComponent(redirUrl),
+                  grant_type: "authorization_code",
+                });
                 const response = await fetch(
-                  "https://www.googleapis.com/oauth2/v4/token?client_id=" +
-                    getCredentials().drive.client_id +
-                    "&client_secret=" +
-                    getCredentials().drive.client_secret +
-                    "&code=" +
-                    value +
-                    "&redirect_uri=" +
-                    redirUrl +
-                    "&grant_type=authorization_code",
+                  "https://oauth2.googleapis.com/token",
                   {
                     method: "POST",
                     headers: {
                       Accept: "application/json",
                       "Content-Type": "application/x-www-form-urlencoded",
                     },
+                    body: tokenBody.toString(),
                   }
                 );
 
@@ -371,6 +371,19 @@ function getBackupToken(service: string) {
                 // token & refresh token
                 let success = false;
 
+                const tokenBody = new URLSearchParams({
+                  client_id: getCredentials().onedrive.client_id,
+                  client_secret: getCredentials().onedrive.client_secret,
+                  code: value,
+                  redirect_uri: decodeURIComponent(redirUrl),
+                  grant_type: "authorization_code",
+                  scope:
+                    "https://graph.microsoft.com/Files.ReadWrite" +
+                    (UserSettings.items.oneDriveBusiness !== true
+                      ? ".AppFolder"
+                      : "") +
+                    " https://graph.microsoft.com/User.Read offline_access",
+                });
                 const response = await fetch(
                   "https://login.microsoftonline.com/common/oauth2/v2.0/token",
                   {
@@ -379,6 +392,7 @@ function getBackupToken(service: string) {
                       Accept: "application/json",
                       "Content-Type": "application/x-www-form-urlencoded",
                     },
+                    body: tokenBody.toString(),
                   }
                 );
 
