@@ -39,9 +39,13 @@ window.addEventListener("message", (event) => {
       (event.source as Window).postMessage({ response: null }, event.origin);
     });
   } else if (message.action === "verify" && typeof message.hash === "string") {
-    Argon.compareHash(message.hash, message.value).then((result) => {
-      (event.source as Window).postMessage({ response: result }, event.origin);
-    });
+    Argon.compareHash(message.hash, message.value)
+      .then((result) => {
+        (event.source as Window).postMessage({ response: result }, event.origin);
+      })
+      .catch(() => {
+        (event.source as Window).postMessage({ response: false }, event.origin);
+      });
   }
 });
 
