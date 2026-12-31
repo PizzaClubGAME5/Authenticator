@@ -200,15 +200,13 @@ export class Drive implements BackupProvider {
           const xhr = new XMLHttpRequest();
           xhr.open(
             "POST",
-            "https://www.googleapis.com/oauth2/v4/token?client_id=" +
-              getCredentials().drive.client_id +
-              "&client_secret=" +
-              getCredentials().drive.client_secret +
-              "&refresh_token=" +
-              UserSettings.items.driveRefreshToken +
-              "&grant_type=refresh_token"
+            "https://oauth2.googleapis.com/token"
           );
           xhr.setRequestHeader("Accept", "application/json");
+          xhr.setRequestHeader(
+            "Content-Type",
+            "application/x-www-form-urlencoded"
+          );
           xhr.onreadystatechange = () => {
             if (xhr.readyState === 4) {
               if (xhr.status === 401) {
@@ -239,7 +237,14 @@ export class Drive implements BackupProvider {
             }
             return;
           };
-          xhr.send();
+          xhr.send(
+            new URLSearchParams({
+              client_id: getCredentials().drive.client_id,
+              client_secret: getCredentials().drive.client_secret,
+              refresh_token: UserSettings.items.driveRefreshToken || "",
+              grant_type: "refresh_token",
+            }).toString()
+          );
         }
       );
     }
@@ -567,13 +572,18 @@ export class OneDrive implements BackupProvider {
           return;
         };
         xhr.send(
-          `client_id=${getCredentials().onedrive.client_id}&refresh_token=${
-            UserSettings.items.oneDriveRefreshToken
-          }&client_secret=${encodeURIComponent(
-            getCredentials().onedrive.client_secret
-          )}&grant_type=refresh_token&scope=https%3A%2F%2Fgraph.microsoft.com%2FFiles.ReadWrite${
-            UserSettings.items.oneDriveBusiness !== true ? ".AppFolder" : ""
-          }%20https%3A%2F%2Fgraph.microsoft.com%2FUser.Read%20offline_access`
+          new URLSearchParams({
+            client_id: getCredentials().onedrive.client_id,
+            refresh_token: UserSettings.items.oneDriveRefreshToken || "",
+            client_secret: getCredentials().onedrive.client_secret,
+            grant_type: "refresh_token",
+            scope:
+              "https://graph.microsoft.com/Files.ReadWrite" +
+              (UserSettings.items.oneDriveBusiness !== true
+                ? ".AppFolder"
+                : "") +
+              " https://graph.microsoft.com/User.Read offline_access",
+          }).toString()
         );
       }
     );
