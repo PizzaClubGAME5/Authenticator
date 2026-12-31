@@ -351,11 +351,13 @@ function getBackupToken(service: string) {
                 try {
                   const res = await response.json();
 
-                  if (res.error) {
-                    console.error(res.error_description);
+                  if (!response.ok || res.error || !res.access_token) {
+                    console.error("Google Drive token exchange failed.");
                   } else {
                     UserSettings.items.driveToken = res.access_token;
-                    UserSettings.items.driveRefreshToken = res.refresh_token;
+                    if (res.refresh_token) {
+                      UserSettings.items.driveRefreshToken = res.refresh_token;
+                    }
                     UserSettings.commitItems();
                     success = true;
                   }
@@ -398,11 +400,13 @@ function getBackupToken(service: string) {
 
                 try {
                   const res = await response.json();
-                  if (res.error) {
-                    console.error(res.error_description);
+                  if (!response.ok || res.error || !res.access_token) {
+                    console.error("OneDrive token exchange failed.");
                   } else {
                     UserSettings.items.oneDriveToken = res.access_token;
-                    UserSettings.items.oneDriveRefreshToken = res.refresh_token;
+                    if (res.refresh_token) {
+                      UserSettings.items.oneDriveRefreshToken = res.refresh_token;
+                    }
                     UserSettings.commitItems();
                     success = true;
                   }
