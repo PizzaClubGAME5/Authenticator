@@ -366,7 +366,9 @@ function getBackupToken(service: string) {
                   throw error;
                 }
 
-                uploadBackup("drive");
+                if (success) {
+                  await uploadBackup("drive");
+                }
                 return success;
               } else if (service === "onedrive") {
                 // Need to trade code we got from launchWebAuthFlow for a
@@ -415,7 +417,9 @@ function getBackupToken(service: string) {
                   throw error;
                 }
 
-                uploadBackup("onedrive");
+                if (success) {
+                  await uploadBackup("onedrive");
+                }
                 return success;
               }
             }
