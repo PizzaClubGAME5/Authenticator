@@ -29,7 +29,9 @@ window.addEventListener("message", (event) => {
   if (message.action === "hash") {
     if (
       !(typeof message.salt === "string" || message.salt instanceof Uint8Array) ||
-      (typeof message.salt === "string" && message.salt.length < 8)
+      (typeof message.salt === "string" &&
+        (message.salt.length < 8 || message.salt.length > 128)) ||
+      (message.salt instanceof Uint8Array && message.salt.length > 128)
     ) {
       return;
     }
@@ -38,7 +40,11 @@ window.addEventListener("message", (event) => {
     }).catch(() => {
       (event.source as Window).postMessage({ response: null }, event.origin);
     });
-  } else if (message.action === "verify" && typeof message.hash === "string") {
+  } else if (
+    message.action === "verify" &&
+    typeof message.hash === "string" &&
+    message.hash.length <= 1024
+  ) {
     Argon.compareHash(message.hash, message.value)
       .then((result) => {
         (event.source as Window).postMessage({ response: result }, event.origin);
