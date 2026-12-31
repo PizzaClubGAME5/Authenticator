@@ -274,6 +274,7 @@ function base64UrlEncode(bytes: Uint8Array): string {
 async function getBackupToken(service: string) {
   let dropboxCodeVerifier = "";
   let dropboxState = "";
+  const oauthState = base64UrlEncode(crypto.getRandomValues(new Uint8Array(24)));
   if (isChrome && service === "drive") {
     chrome.identity.getAuthToken(
       {
@@ -321,14 +322,16 @@ async function getBackupToken(service: string) {
         "https://accounts.google.com/o/oauth2/v2/auth?response_type=code&access_type=offline&client_id=" +
         getCredentials().drive.client_id +
         "&scope=https%3A//www.googleapis.com/auth/drive.file&prompt=consent&redirect_uri=" +
-        redirUrl;
+        redirUrl +
+        "&state=" +
+        encodeURIComponent(oauthState);
     } else if (service === "onedrive") {
       redirUrl = encodeURIComponent(chrome.identity.getRedirectURL());
       authUrl = `https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=${
         getCredentials().onedrive.client_id
       }&response_type=code&redirect_uri=${redirUrl}&scope=https%3A%2F%2Fgraph.microsoft.com%2FFiles.ReadWrite${
         UserSettings.items.oneDriveBusiness !== true ? ".AppFolder" : ""
-      }%20https%3A%2F%2Fgraph.microsoft.com%2FUser.Read%20offline_access&response_mode=query&prompt=consent`;
+      }%20https%3A%2F%2Fgraph.microsoft.com%2FUser.Read%20offline_access&response_mode=query&prompt=consent&state=${encodeURIComponent(oauthState)}`;
     }
     chrome.identity.launchWebAuthFlow(
       { url: authUrl, interactive: true },
@@ -377,6 +380,19 @@ async function getBackupToken(service: string) {
             dropboxState = "";
           }
           return;
+        }
+
+        if (service === "drive" || service === "onedrive") {
+          try {
+            const callbackUrl = new URL(url);
+            if (callbackUrl.searchParams.get("state") !== oauthState) {
+              console.error("OAuth state validation failed.");
+              return;
+            }
+          } catch (error) {
+            console.error("Invalid OAuth callback URL.", error);
+            return;
+          }
         }
 
         let hashMatches = url.split("#");
