@@ -76,12 +76,15 @@ export class Encryption implements EncryptionInterface {
       if (
         record.dataType !== "OTPStorage" ||
         typeof record.secret !== "string" ||
-        typeof record.hash !== "string"
+        typeof record.hash !== "string" ||
+        typeof record.encrypted !== "boolean" ||
+        typeof record.index !== "number" ||
+        typeof record.type !== "string"
       ) {
         return null;
       }
 
-      return record as any;
+      return record as RawOTPStorage;
     } catch (error) {
       return null;
     }
