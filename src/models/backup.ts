@@ -6,7 +6,50 @@ import { EntryStorage } from "./storage";
 export class Dropbox implements BackupProvider {
   private async getToken() {
     await UserSettings.updateItems();
+    if (!UserSettings.items.dropboxToken && UserSettings.items.dropboxRefreshToken) {
+      await this.refreshToken();
+    }
     return UserSettings.items.dropboxToken || "";
+  }
+
+  private async refreshToken(): Promise<boolean> {
+    await UserSettings.updateItems();
+    const refreshToken = UserSettings.items.dropboxRefreshToken;
+    if (!refreshToken) return false;
+
+    try {
+      const response = await fetch("https://api.dropboxapi.com/oauth2/token", {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
+          client_id: getCredentials().dropbox.client_id,
+        }).toString(),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.access_token) {
+        if (result.error === "invalid_grant") {
+          UserSettings.items.dropboxRefreshToken = undefined;
+          UserSettings.items.dropboxRevoked = true;
+          await UserSettings.commitItems();
+        }
+        return false;
+      }
+      UserSettings.items.dropboxToken = result.access_token;
+      if (result.refresh_token) {
+        UserSettings.items.dropboxRefreshToken = result.refresh_token;
+      }
+      UserSettings.items.dropboxRevoked = false;
+      await UserSettings.commitItems();
+      return true;
+    } catch (error) {
+      console.error("Dropbox token refresh failed.", error);
+      return false;
+    }
   }
 
   async upload(encryption: Encryption) {
@@ -46,7 +89,6 @@ export class Dropbox implements BackupProvider {
             if (xhr.readyState === 4) {
               if (xhr.status === 401) {
                 UserSettings.items.dropboxToken = undefined;
-                UserSettings.items.dropboxRevoked = true;
                 UserSettings.commitItems();
                 return resolve(false);
               }

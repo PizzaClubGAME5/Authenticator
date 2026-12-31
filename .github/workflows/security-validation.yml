@@ -1,0 +1,79 @@
+name: Security and build validation
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [dev]
+  push:
+    branches: [dev, audit/security-oauth-pkce-hardening]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: authenticator-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Unit tests and TypeScript checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install locked dependencies
+        run: npm install
+      - name: Install virtual display for headless browser tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y xvfb
+      - name: Run test suite
+        run: xvfb-run --auto-servernum npm test
+
+  browser-builds:
+    name: Build ${{ matrix.browser }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chrome, firefox, edge]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install locked dependencies
+        run: npm install
+      - name: Build browser extension
+        run: npm run ${{ matrix.browser }}
+  dependency-audit:
+    name: Dependency vulnerability report
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        run: npm install
+      - name: Generate npm audit report
+        run: npm audit --json > npm-audit.json || true
+      - name: Upload audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-dependency-audit
+          path: npm-audit.json
+          if-no-files-found: error
